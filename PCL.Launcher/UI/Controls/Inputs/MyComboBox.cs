@@ -107,8 +107,13 @@ public class MyComboBox : ComboBox
 
     private string DropDownHeightKey => InputAnimation.Key("MyComboBox DropDownHeight", Uuid);
 
-    /// <summary>下拉框向下展开的时长（毫秒），与默认 <see cref="SmoothSpringEasing" /> 的归一化物理时长一致。</summary>
-    internal const int DropDownExpandDurationMilliseconds = (int)(SmoothSpringEasing.DefaultDurationSeconds * 1000d);
+    /// <summary>下拉框向下展开的时长（毫秒），与展开弹簧的归一化物理时长一致。</summary>
+    internal const int DropDownExpandDurationMilliseconds = 300;
+
+    /// <summary>下拉展开的期望回弹像素高度，保持克制微弱的回弹手感，避免高下拉列表出现明显额外空白。</summary>
+    private const double DropDownTargetOvershootPixels = 2.5d;
+    private const double DropDownMinOvershootRatio = 0.006d;
+    private const double DropDownMaxOvershootRatio = 0.015d;
 
     /// <summary>下拉框向上折叠的时长（毫秒），使用普通缓动曲线，比展开的弹簧更短促。</summary>
     internal const int DropDownCollapseDurationMilliseconds = 180;
@@ -443,7 +448,13 @@ public class MyComboBox : ComboBox
         _revealPanel.RevealFactor = 0d;
         var generation = ++_dropDownAnimationGeneration;
         AnimationService.Run(
-            new DropDownRevealAnimation(this, _revealPanel, DropDownExpandDurationMilliseconds, 0d, generation),
+            new DropDownRevealAnimation(
+                this,
+                _revealPanel,
+                DropDownExpandDurationMilliseconds,
+                0d,
+                CreateDropDownExpandEasing(naturalHeight),
+                generation),
             DropDownHeightKey);
     }
 
@@ -513,11 +524,20 @@ public class MyComboBox : ComboBox
             return;
 
         var fromFactor = Math.Clamp(_revealPanel.RevealFactor, 0d, 1d);
+        var naturalHeight = _revealPanel.NaturalHeight;
+        if (!double.IsFinite(naturalHeight) || naturalHeight <= 0d)
+            naturalHeight = MaxDropDownHeight;
         _dropDownAnimating = true;
         _dropDownClosing = false;
         var generation = ++_dropDownAnimationGeneration;
         AnimationService.Run(
-            new DropDownRevealAnimation(this, _revealPanel, DropDownExpandDurationMilliseconds, fromFactor, generation),
+            new DropDownRevealAnimation(
+                this,
+                _revealPanel,
+                DropDownExpandDurationMilliseconds,
+                fromFactor,
+                CreateDropDownExpandEasing(naturalHeight),
+                generation),
             DropDownHeightKey);
     }
 
@@ -596,6 +616,23 @@ public class MyComboBox : ComboBox
     }
 
     /// <summary>
+    ///     按当前下拉自然高度生成单峰零速落稳的欠阻尼弹簧：
+    ///     高度越高阻尼略大，使回弹峰值稳定在约 2.5px 以内；同时令阻尼角频率满足 ω_d·T = 2π，
+    ///     曲线在 50% 时长处柔和越峰并在终点以零速度平顺收拢，消除原先中段骤停与高列表过冲过大的问题。
+    /// </summary>
+    internal static SmoothSpringEasing CreateDropDownExpandEasing(double naturalHeight)
+    {
+        var overshootRatio = double.IsFinite(naturalHeight) && naturalHeight > 0d
+            ? Math.Clamp(
+                DropDownTargetOvershootPixels / naturalHeight,
+                DropDownMinOvershootRatio,
+                DropDownMaxOvershootRatio)
+            : DropDownMaxOvershootRatio;
+
+        return SmoothSpringEasing.FromOvershoot(overshootRatio, DropDownExpandDurationMilliseconds / 1000d);
+    }
+
+    /// <summary>
     ///     下拉展开专用的高度揭示动画：进度由欠阻尼的 <see cref="SmoothSpringEasing" /> 驱动，
     ///     面板对外报告的布局高度按进度从 0 增长到自然高度，末段略微超过自然高度回弹再收回。
     ///     进度完全由动画自身的时间进度写入，取消瞬间不推进到终值，由调用方统一恢复完整高度。
@@ -612,6 +649,7 @@ public class MyComboBox : ComboBox
             DropDownRevealPanel root,
             int durationMilliseconds,
             double fromFactor,
+            SmoothSpringEasing easing,
             int generation)
         {
             _owner = owner;
@@ -623,7 +661,7 @@ public class MyComboBox : ComboBox
             HasFrom = true;
             To = 1d;
             Duration = TimeSpan.FromMilliseconds(Math.Max(1, durationMilliseconds));
-            Easing = new SmoothSpringEasing();
+            Easing = easing;
         }
 
         public override IAnimationFrame? ComputeNextFrame(IAnimatable target)

@@ -74,6 +74,25 @@ public sealed class SmoothSpringEasing : Easing
     public bool Overshoots => _damping < 1d;
 
     /// <summary>
+    ///     按目标过冲比例与时长创建单峰、终点零速落稳的欠阻尼弹簧（ω_d·T = 2π）：
+    ///     在 50% 时长处柔和达峰，后半段单调平顺收拢至终点且末速度为 0，避免中段截断感。
+    /// </summary>
+    /// <param name="overshootRatio">期望过冲比例，必须位于 (0, 1) 内（例如 0.02 表示约 +2%）。</param>
+    /// <param name="durationSeconds">曲线对应的物理时长（秒），必须为正。</param>
+    public static SmoothSpringEasing FromOvershoot(double overshootRatio, double durationSeconds)
+    {
+        if (!double.IsFinite(overshootRatio) || overshootRatio is <= 0d or >= 1d)
+            throw new ArgumentOutOfRangeException(nameof(overshootRatio), "过冲比例必须是 (0, 1) 内的有限值。");
+        if (!double.IsFinite(durationSeconds) || durationSeconds <= 0d)
+            throw new ArgumentOutOfRangeException(nameof(durationSeconds), "物理时长必须是正的有限值。");
+
+        var lnRatio = Math.Log(overshootRatio);
+        var damping = -lnRatio / Math.Sqrt(Math.PI * Math.PI + lnRatio * lnRatio);
+        var angularFrequency = 2d * Math.PI / (durationSeconds * Math.Sqrt(1d - damping * damping));
+        return new SmoothSpringEasing(damping, angularFrequency, durationSeconds);
+    }
+
+    /// <summary>
     ///     按物理时间 t 直接求未归一化的弹簧位移（t = 0 为 0，t → ∞ 为 1），便于调用方按真实秒数采样或调参。
     /// </summary>
     /// <param name="seconds">自运动开始起的物理时间（秒），必须为非负有限值且不超过 <see cref="DurationSeconds" />。</param>

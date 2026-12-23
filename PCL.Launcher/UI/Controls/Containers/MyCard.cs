@@ -33,30 +33,35 @@ public class MyCard : Grid
     /// <summary>高度变化超过该值时直接完成布局，不再逐帧播放高度动画。</summary>
     private const double MaxAnimatedHeightDelta = 1200d;
 
-    // 卡片开合弹簧比下拉框的默认弹簧（ζ=0.69、ω=30、260ms）更慢、阻尼更大，但保留清晰可见的回弹：
-    // 固有角频率从 30 降到 24 rad/s，时长从 260ms 拉长到 320ms。
-
-    /// <summary>开合弹簧的固有角频率（弧度/秒）。</summary>
-    private const double SwapSpringAngularFrequency = 24d;
-
     /// <summary>开合弹簧的归一化时长（秒）与（毫秒），传给 <see cref="SmoothSpringEasing" /> 与高度动画的值必须一致。</summary>
-    private const double SwapSpringDurationSeconds = 0.32d;
+    private const double SwapSpringDurationSeconds = 0.34d;
 
-    private const int SwapSpringDurationMilliseconds = 320;
-
-    /// <summary>
-    ///     卡片展开（内容向下露出）使用阻尼适中的轻欠阻尼弹簧：约 147ms 越过自然高度、191ms 到达 +3.3% 的峰值
-    ///     （260px 行程约 8.7px，此前 ζ=0.80 时只有约 3px 几乎看不出来），320ms 收回停稳。
-    /// </summary>
-    private static readonly SmoothSpringEasing ExpandHeightSpring =
-        new(0.73d, SwapSpringAngularFrequency, SwapSpringDurationSeconds);
+    private const int SwapSpringDurationMilliseconds = 340;
 
     /// <summary>
-    ///     卡片折叠使用略大一点的阻尼：约 167ms 收拢到标题高度（<see cref="SwapedHeight" />），约 209ms 越过终点并
-    ///     下探约 1.7% 行程（260px 行程约 4.4px，此前 ζ=0.82 时只有约 2px），随后回弹并在 320ms 停稳在标题高度。
+    ///     按开合行程自适应限制过冲像素，避免高卡片展开时底部过冲过大或折叠时过度挤压标题栏；
+    ///     同时由 <see cref="SmoothSpringEasing.FromOvershoot" /> 保证单峰柔和回弹并以零速度收拢。
     /// </summary>
-    private static readonly SmoothSpringEasing CollapseHeightSpring =
-        new(0.78d, SwapSpringAngularFrequency, SwapSpringDurationSeconds);
+    private const double ExpandTargetOvershootPixels = 6d;
+    private const double ExpandMinOvershootRatio = 0.005d;
+    private const double ExpandMaxOvershootRatio = 0.030d;
+
+    private const double CollapseTargetOvershootPixels = 3.5d;
+    private const double CollapseMinOvershootRatio = 0.003d;
+    private const double CollapseMaxOvershootRatio = 0.018d;
+
+    private static SmoothSpringEasing CreateSwapHeightSpring(double heightDelta, bool isExpanding)
+    {
+        var targetPixels = isExpanding ? ExpandTargetOvershootPixels : CollapseTargetOvershootPixels;
+        var minRatio = isExpanding ? ExpandMinOvershootRatio : CollapseMinOvershootRatio;
+        var maxRatio = isExpanding ? ExpandMaxOvershootRatio : CollapseMaxOvershootRatio;
+        var distance = Math.Abs(heightDelta);
+        var overshootRatio = double.IsFinite(distance) && distance > 0d
+            ? Math.Clamp(targetPixels / distance, minRatio, maxRatio)
+            : maxRatio;
+
+        return SmoothSpringEasing.FromOvershoot(overshootRatio, SwapSpringDurationSeconds);
+    }
 
     public static readonly StyledProperty<string> TitleProperty =
         AvaloniaProperty.Register<MyCard, string>(nameof(Title), string.Empty);
@@ -586,7 +591,7 @@ public class MyCard : Grid
                         SwapedHeight - start,
                         start,
                         SwapedHeight,
-                        CollapseHeightSpring,
+                        CreateSwapHeightSpring(start - SwapedHeight, false),
                         SwapSpringDurationMilliseconds);
                 }
             }
@@ -601,7 +606,7 @@ public class MyCard : Grid
                         full - start,
                         start,
                         double.NaN,
-                        ExpandHeightSpring,
+                        CreateSwapHeightSpring(full - start, true),
                         SwapSpringDurationMilliseconds);
             }
         }
