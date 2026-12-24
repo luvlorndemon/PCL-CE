@@ -2907,8 +2907,10 @@ public static class ModComp
                     var url = data["downloadUrl"]?.ToString() ?? "";
                     // TODO: 移除龙猫写的直接下载，换用提醒用户手动下载相关模组
                     if (string.IsNullOrWhiteSpace(url))
-                        url =
-                            $"https://edge.forgecdn.net/files/{int.Parse(Id[..4])}/{int.Parse(Id[4..])}/{FileName}";
+                    {
+                        var fileId = long.Parse(Id);
+                        url = $"https://edge.forgecdn.net/files/{fileId / 1000}/{fileId % 1000}/{FileName}";
+                    }
                     url = url.Replace(FileName, WebUtility.UrlEncode(FileName)); // 对文件名进行编码
                     url = url.Replace("+", "%20"); // 修正被编码成 + 的空格，CurseForge 会对 + 号也进行编码
                     DownloadUrls = ModDownload.DlSourceModDownloadGet(HandleCurseForgeDownloadUrls(url)); // 添加镜像源
